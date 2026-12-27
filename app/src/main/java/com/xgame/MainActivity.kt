@@ -3,6 +3,7 @@ package com.xgame
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.pager.rememberPagerState
@@ -11,6 +12,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.Canvas as ComposeCanvas
 import android.graphics.Canvas
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
@@ -771,7 +773,9 @@ private fun PerformanceScreen(onBack: () -> Unit) {
                     }
                     MiniPill("STANDARD ANDROID API")
                 }
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(12.dp))
+                XArenaOriginalAssets()
+                Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Column(Modifier.weight(1f)) {
                         MetricCard("استخدام الذاكرة", "\${(metrics.ramPercent * 100).toInt()}%",
@@ -815,6 +819,68 @@ private fun PerformanceScreen(onBack: () -> Unit) {
 }
 
 
+
+private data class XArenaArtwork(val label: String, val bitmap: ImageBitmap)
+
+@Composable
+private fun XArenaOriginalAssets() {
+    val context = LocalContext.current
+    val artwork = remember {
+        listOf(
+            "ram_usage.png" to "RAM",
+            "cpu_usage.png" to "CPU",
+            "gpu_usage.png" to "GPU"
+        ).mapNotNull { (fileName, label) ->
+            runCatching {
+                context.assets.open("xarena/$fileName").use { stream ->
+                    BitmapFactory.decodeStream(stream)?.asImageBitmap()?.let {
+                        XArenaArtwork(label, it)
+                    }
+                }
+            }.getOrNull()
+        }
+    }
+
+    Card(
+        Modifier.fillMaxWidth().border(1.dp, Accent.copy(alpha = 0.20f), RoundedCornerShape(18.dp)),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = Panel)
+    ) {
+        Column(Modifier.fillMaxWidth().padding(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("XArena ORIGINAL ARTWORK", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 1.3.sp)
+                    Text("رسومات XArena الأصلية المدمجة", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+                MiniPill("${artwork.size}/3")
+            }
+            Spacer(Modifier.height(8.dp))
+            if (artwork.isEmpty()) {
+                Text("لم يتم العثور على ملفات الرسوم داخل التطبيق.", color = Muted, fontSize = 10.sp)
+            } else {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    artwork.forEach { visual ->
+                        Column(
+                            Modifier.weight(1f),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Image(
+                                bitmap = visual.bitmap,
+                                contentDescription = "XArena ${visual.label} artwork",
+                                modifier = Modifier.fillMaxWidth().height(72.dp)
+                                    .background(Color(0xFF0A1020), RoundedCornerShape(12.dp))
+                                    .padding(5.dp),
+                                contentScale = ContentScale.Fit
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(visual.label, color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 
 private fun readDeviceMetrics(context: Context): DeviceMetrics {
     val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
