@@ -91,9 +91,9 @@ class XGameUserService : IXGameService.Stub() {
                 .getOrDefault("تعذر قراءة خرج الأمر")
                 .trim()
                 .take(80_000)
-            "exit=\${process.exitValue()}\n\${output.ifBlank { "تم تنفيذ الأمر دون رسالة." }}"
+            "exit=${process.exitValue()}\n${output.ifBlank { "تم تنفيذ الأمر دون رسالة." }}"
         } catch (error: Throwable) {
-            "خطأ: \${error.javaClass.simpleName}: \${error.message ?: "غير معروف"}"
+            "خطأ: ${error.javaClass.simpleName}: ${error.message ?: "غير معروف"}"
         }
     }
 }
