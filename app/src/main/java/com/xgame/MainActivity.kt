@@ -1,5 +1,15 @@
 package com.xgame
 
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.Image
+import android.os.Looper
+import android.os.Handler
+import android.graphics.Canvas
+import android.graphics.Bitmap
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
@@ -105,6 +115,14 @@ class MainActivity : ComponentActivity() {
     var shizukuStatus by mutableStateOf("جارٍ فحص Shizuku…")
         private set
     private var privilegedService: IXGameService? = null
+    private var isBindingUserService = false
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val serviceBindTimeout = Runnable {
+        if (isBindingUserService && privilegedService == null) {
+            isBindingUserService = false
+            shizukuStatus = "انتهت مهلة بدء خدمة XGame. تأكد من منح إذن Shizuku ثم أعد المحاولة."
+        }
+    }
 
     private val binderReceivedListener = Shizuku.OnBinderReceivedListener {
         runOnUiThread {
@@ -114,6 +132,8 @@ class MainActivity : ComponentActivity() {
     }
     private val binderDeadListener = Shizuku.OnBinderDeadListener {
         runOnUiThread {
+            mainHandler.removeCallbacks(serviceBindTimeout)
+            isBindingUserService = false
             privilegedService = null
             shizukuStatus = "انقطع اتصال Shizuku"
         }
@@ -134,6 +154,7 @@ class MainActivity : ComponentActivity() {
     private val userServiceArgs by lazy {
         Shizuku.UserServiceArgs(ComponentName(this, XGameUserService::class.java))
             .daemon(false)
+            .tag("xgame-service")
             .processNameSuffix("xgame")
             .debuggable(BuildConfig.DEBUG)
             .version(BuildConfig.VERSION_CODE)
@@ -141,11 +162,20 @@ class MainActivity : ComponentActivity() {
 
     private val userServiceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, service: IBinder) {
+            mainHandler.removeCallbacks(serviceBindTimeout)
+            isBindingUserService = false
+            if (!service.isBinderAlive) {
+                privilegedService = null
+                shizukuStatus = "وصل رد خدمة XGame لكن Binder غير نشط"
+                return
+            }
             privilegedService = IXGameService.Stub.asInterface(service)
             shizukuStatus = "متصل ومصرّح — XGame جاهز"
         }
 
         override fun onServiceDisconnected(name: ComponentName) {
+            mainHandler.removeCallbacks(serviceBindTimeout)
+            isBindingUserService = false
             privilegedService = null
             shizukuStatus = "انقطع اتصال خدمة XGame"
         }
@@ -174,11 +204,14 @@ class MainActivity : ComponentActivity() {
         Shizuku.removeBinderReceivedListener(binderReceivedListener)
         Shizuku.removeBinderDeadListener(binderDeadListener)
         Shizuku.removeRequestPermissionResultListener(permissionListener)
+        mainHandler.removeCallbacks(serviceBindTimeout)
         runCatching {
-            if (privilegedService != null) {
+            if (privilegedService != null || isBindingUserService) {
                 Shizuku.unbindUserService(userServiceArgs, userServiceConnection, true)
             }
         }
+        isBindingUserService = false
+        privilegedService = null
         super.onDestroy()
     }
 
@@ -225,12 +258,28 @@ class MainActivity : ComponentActivity() {
 
     private fun bindUserService() {
         try {
-            if (privilegedService == null) {
-                Shizuku.bindUserService(userServiceArgs, userServiceConnection)
-                shizukuStatus = "جارٍ الاتصال بخدمة XGame…"
+            if (!Shizuku.pingBinder()) {
+                shizukuStatus = "Shizuku غير مشغّل"
+                return
             }
+            if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
+                shizukuStatus = "يحتاج XGame إلى إذن Shizuku"
+                return
+            }
+            if (privilegedService != null) {
+                shizukuStatus = "متصل ومصرّح — XGame جاهز"
+                return
+            }
+            if (isBindingUserService) return
+
+            isBindingUserService = true
+            shizukuStatus = "جارٍ تشغيل خدمة XGame…"
+            Shizuku.bindUserService(userServiceArgs, userServiceConnection)
+            mainHandler.postDelayed(serviceBindTimeout, 12_000L)
         } catch (error: Throwable) {
-            shizukuStatus = "فشل تشغيل الخدمة: ${error.message ?: "تحقق من Shizuku"}"
+            mainHandler.removeCallbacks(serviceBindTimeout)
+            isBindingUserService = false
+            shizukuStatus = "فشل تشغيل الخدمة: ${error.javaClass.simpleName}: ${error.message ?: "تحقق من Shizuku"}"
         }
     }
 
@@ -283,7 +332,8 @@ private fun XGameRoot(activity: MainActivity) {
             activity = activity,
             onPerformance = { page = XGamePage.PERFORMANCE },
             onLibrary = { page = XGamePage.LIBRARY },
-            onShizuku = { page = XGamePage.SHIZUKU }
+            onShizuku = { page = XGamePage.SHIZUKU },
+            onGameModes = { game -> selectedGame = game; page = XGamePage.GAME_MODES }
         )
         XGamePage.PERFORMANCE -> PerformanceScreen { page = XGamePage.HOME }
         XGamePage.LIBRARY -> GameLibraryScreen(
@@ -298,44 +348,78 @@ private fun XGameRoot(activity: MainActivity) {
 }
 
 @Composable
-private fun XGameSplash() {
-    val transition = rememberInfiniteTransition(label = "xgame-pulse")
-    val pulse by transition.animateFloat(
-        initialValue = 0.94f,
-        targetValue = 1.08f,
-        animationSpec = infiniteRepeatable(tween(950), RepeatMode.Reverse),
-        label = "pulse"
+private fun XarenaLogo(size: Dp = 76.dp) {
+    val transition = rememberInfiniteTransition(label = "xarena-3d")
+    val tilt by transition.animateFloat(
+        initialValue = -10f,
+        targetValue = 10f,
+        animationSpec = infiniteRepeatable(tween(1800), RepeatMode.Reverse),
+        label = "tilt"
     )
-    val ringAlpha by transition.animateFloat(
-        initialValue = 0.25f,
-        targetValue = 0.8f,
-        animationSpec = infiniteRepeatable(tween(950), RepeatMode.Reverse),
-        label = "ring"
+    val glow by transition.animateFloat(
+        initialValue = 0.30f,
+        targetValue = 0.85f,
+        animationSpec = infiniteRepeatable(tween(1100), RepeatMode.Reverse),
+        label = "glow"
     )
-    Surface(Modifier.fillMaxSize(), color = Background) {
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF111D31), Background, Color(0xFF070A12)))), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(
-                    modifier = Modifier.size(178.dp).scale(pulse).border(2.dp, Accent.copy(alpha = ringAlpha), CircleShape).padding(13.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Box(
-                        modifier = Modifier.fillMaxSize().background(
-                            Brush.radialGradient(listOf(Color(0xFF315C82), Color(0xFF172A45), Color(0xFF0B1220))),
-                            CircleShape
-                        ).border(1.dp, Accent.copy(alpha = 0.65f), CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text("X", color = Color.White, fontSize = 78.sp, fontWeight = FontWeight.Black)
-                    }
+    Box(Modifier.size(size).scale(1.0f), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.fillMaxSize()
+                .graphicsLayer {
+                    rotationY = tilt
+                    rotationX = -tilt * 0.30f
+                    rotationZ = tilt * 0.12f
+                    cameraDistance = 18f * density
                 }
-                Spacer(Modifier.height(24.dp))
-                Text("XGAME", color = Color.White, fontSize = 36.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 5.sp)
+                .background(
+                    Brush.linearGradient(listOf(Color(0xFF47D9FF), Color(0xFF176BBD), Color(0xFF10213F))),
+                    RoundedCornerShape(23.dp)
+                )
+                .border(2.dp, Accent.copy(alpha = glow), RoundedCornerShape(23.dp))
+                .padding(5.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                Modifier.fillMaxSize()
+                    .background(
+                        Brush.radialGradient(listOf(Color(0xFF244E7D), Color(0xFF101B32))),
+                        RoundedCornerShape(19.dp)
+                    )
+                    .border(1.dp, Color.White.copy(alpha = 0.30f), RoundedCornerShape(19.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    "X",
+                    color = Color.White,
+                    fontSize = (size.value * 0.60f).sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = (-3).sp
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun XGameSplash() {
+    Surface(Modifier.fillMaxSize(), color = Background) {
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.radialGradient(
+                    listOf(Color(0xFF193A5E), Color(0xFF0A1221), Background)
+                )
+            ),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                XarenaLogo(150.dp)
+                Spacer(Modifier.height(20.dp))
+                Text("XARENA", color = Color.White, fontSize = 38.sp, fontWeight = FontWeight.Black, letterSpacing = 5.sp)
                 Spacer(Modifier.height(6.dp))
-                Text("ENTER YOUR GAME SPACE", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-                Spacer(Modifier.height(28.dp))
+                Text("YOUR GAMES. YOUR ARENA.", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+                Spacer(Modifier.height(25.dp))
                 LinearProgressIndicator(
-                    modifier = Modifier.width(116.dp).height(3.dp),
+                    modifier = Modifier.width(124.dp).height(3.dp),
                     color = Accent,
                     trackColor = PanelLight
                 )
@@ -349,7 +433,7 @@ private object StartupChime {
         Thread {
             runCatching {
                 val sampleRate = 22050
-                val durationSeconds = 0.78
+                val durationSeconds = 0.88
                 val count = (sampleRate * durationSeconds).toInt()
                 val samples = ShortArray(count)
                 for (i in 0 until count) {
@@ -360,12 +444,12 @@ private object StartupChime {
                         sin(2.0 * PI * 659.25 * t) * 0.31 +
                         sin(2.0 * PI * 783.99 * t) * 0.20 +
                         sin(2.0 * PI * 1046.5 * t) * 0.08
-                    samples[i] = (chord * envelope * 4800.0).toInt().coerceIn(-32768, 32767).toShort()
+                    samples[i] = (chord * envelope * 9000.0).toInt().coerceIn(-32768, 32767).toShort()
                 }
                 val track = AudioTrack.Builder()
                     .setAudioAttributes(
                         AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                            .setUsage(AudioAttributes.USAGE_GAME)
                             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                             .build()
                     )
@@ -393,70 +477,283 @@ private fun XGameHome(
     activity: MainActivity,
     onPerformance: () -> Unit,
     onLibrary: () -> Unit,
-    onShizuku: () -> Unit
+    onShizuku: () -> Unit,
+    onGameModes: (InstalledApp) -> Unit
 ) {
     val context = LocalContext.current
-    val gameCount = remember { loadLaunchableApps(context).count { it.isGame } }
+    var games by remember { mutableStateOf(loadLaunchableApps(context).filter { it.isGame }) }
+    val pagerState = rememberPagerState(pageCount = { games.size })
+
+    LaunchedEffect(games.size) {
+        if (games.isNotEmpty() && pagerState.currentPage >= games.size) {
+            pagerState.scrollToPage(0)
+        }
+    }
+
     Surface(Modifier.fillMaxSize(), color = Background) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 22.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Column {
-                    Text("XGAME", color = Accent, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
-                    Text("Gaming Center", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.ExtraBold)
+        Row(
+            Modifier.fillMaxSize().padding(15.dp),
+            horizontalArrangement = Arrangement.spacedBy(15.dp)
+        ) {
+            Column(
+                Modifier.width(205.dp).fillMaxHeight(),
+                verticalArrangement = Arrangement.spacedBy(9.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    XarenaLogo(61.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Column {
+                        Text("XARENA", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Black, letterSpacing = 1.5.sp)
+                        Text("GAMING HUB", color = Accent, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+                    }
                 }
-                Text("BETA 0.4", color = Accent, modifier = Modifier.background(Panel, RoundedCornerShape(14.dp)).padding(horizontal = 13.dp, vertical = 9.dp), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(2.dp))
+                Text("مركز الألعاب", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                XGameRailAction("مكتبة الألعاب", "إدارة وتشغيل الألعاب", "▦", onLibrary)
+                XGameRailAction("الأداء", "ذاكرة وبطارية وعتاد", "◈", onPerformance)
+                XGameRailAction("Shizuku", "اتصال وأوضاع النظام", "⚙", onShizuku)
+                Spacer(Modifier.weight(1f))
+                Card(
+                    Modifier.fillMaxWidth().clickable(onClick = onShizuku),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = Panel)
+                ) {
+                    Column(Modifier.padding(11.dp)) {
+                        Text("حالة الخدمة", color = Muted, fontSize = 10.sp)
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            activity.shizukuStatus,
+                            color = if (activity.shizukuStatus.contains("جاهز")) Success else Accent,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 2
+                        )
+                    }
+                }
+                Text("XGAME • 0.5", color = Muted, fontSize = 9.sp)
             }
 
-            Spacer(Modifier.height(23.dp))
-            Card(
-                Modifier.fillMaxWidth().height(190.dp),
-                shape = RoundedCornerShape(25.dp),
-                colors = CardDefaults.cardColors(containerColor = Panel)
-            ) {
-                Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF203D5D), Panel, Color(0xFF101725)))).padding(20.dp)) {
-                    Column(Modifier.align(Alignment.CenterStart)) {
-                        Text("WELCOME TO YOUR ARENA", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
-                        Spacer(Modifier.height(10.dp))
-                        Text("استعد. ركّز. العب.", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.ExtraBold)
-                        Spacer(Modifier.height(8.dp))
-                        Text("كل ألعابك وأدواتك في مساحة واحدة.", color = Muted, fontSize = 13.sp)
-                        Spacer(Modifier.height(15.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            MiniPill("${gameCount} لعبة")
-                            MiniPill(if (activity.shizukuStatus.contains("جاهز")) "Shizuku جاهز" else "Shizuku")
+            Column(Modifier.weight(1f).fillMaxHeight()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 3.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("مجموعتك", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Black)
+                        Text(
+                            "اسحب يميناً أو يساراً للانتقال بين ألعابك",
+                            color = Muted,
+                            fontSize = 11.sp
+                        )
+                    }
+                    Text(
+                        games.size.toString() + " لعبة",
+                        color = Accent,
+                        modifier = Modifier.background(Panel, RoundedCornerShape(30.dp)).padding(horizontal = 13.dp, vertical = 8.dp),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.width(9.dp))
+                    Text(
+                        "تحديث ↻",
+                        color = Accent,
+                        modifier = Modifier.clickable {
+                            games = loadLaunchableApps(context).filter { it.isGame }
+                        }.padding(8.dp),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                Spacer(Modifier.height(10.dp))
+                if (games.isEmpty()) {
+                    Box(
+                        Modifier.weight(1f).fillMaxWidth()
+                            .background(Panel, RoundedCornerShape(25.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            XarenaLogo(90.dp)
+                            Spacer(Modifier.height(12.dp))
+                            Text("مكتبتك فارغة حالياً", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                            Text("أضف ألعابك من مكتبة الألعاب لتظهر هنا.", color = Muted, fontSize = 12.sp)
+                            Spacer(Modifier.height(14.dp))
+                            Button(
+                                onClick = onLibrary,
+                                colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Background)
+                            ) { Text("فتح مكتبة الألعاب", fontWeight = FontWeight.Bold) }
                         }
                     }
-                    Text("X", modifier = Modifier.align(Alignment.CenterEnd).graphicsLayer { alpha = 0.14f; scaleX = 2.8f; scaleY = 2.8f }, color = Accent, fontSize = 90.sp, fontWeight = FontWeight.Black)
-                }
-            }
-
-            Spacer(Modifier.height(24.dp))
-            Text("مركز التحكم", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(13.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    DashboardTile("مكتبة الألعاب", "اجمع ألعابك وشغّلها", "🎮", Modifier.weight(1f), onLibrary)
-                    DashboardTile("مراقبة الأداء", "RAM والبطارية والجهاز", "◉", Modifier.weight(1f), onPerformance)
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    DashboardTile("Shizuku والتحكم", "أوضاع الألعاب المتاحة", "⚙", Modifier.weight(1f), onShizuku)
-                    DashboardTile("ملفات الألعاب", "قريباً: إعدادات لكل لعبة", "▤", Modifier.weight(1f), {})
-                }
-            }
-
-            Spacer(Modifier.height(18.dp))
-            Card(Modifier.fillMaxWidth().clickable(onClick = onShizuku), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Panel)) {
-                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                    Column(Modifier.weight(1f)) {
-                        Text("حالة Shizuku", color = Muted, fontSize = 12.sp)
-                        Spacer(Modifier.height(5.dp))
-                        Text(activity.shizukuStatus, color = if (activity.shizukuStatus.contains("جاهز")) Success else Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                } else {
+                    HorizontalPager(
+                        state = pagerState,
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        pageSpacing = 13.dp
+                    ) { page ->
+                        GameFocusCard(
+                            app = games[page],
+                            context = context,
+                            pageNumber = page + 1,
+                            onLaunch = {
+                                context.packageManager.getLaunchIntentForPackage(games[page].packageName)
+                                    ?.let(context::startActivity)
+                            },
+                            onModes = { onGameModes(games[page]) }
+                        )
                     }
-                    Text("إدارة ›", color = Accent, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("‹", color = Muted, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.width(8.dp))
+                        repeat(games.size.coerceAtMost(12)) { index ->
+                            Box(
+                                Modifier.padding(horizontal = 3.dp)
+                                    .size(if (index == pagerState.currentPage) 17.dp else 6.dp)
+                                    .background(
+                                        if (index == pagerState.currentPage) Accent else PanelLight,
+                                        CircleShape
+                                    )
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Text("›", color = Muted, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            (pagerState.currentPage + 1).toString() + " / " + games.size.toString(),
+                            color = Muted,
+                            fontSize = 10.sp
+                        )
+                    }
                 }
             }
-            Spacer(Modifier.height(22.dp))
-            Text("XGame • مصنوع للاعبين", color = Muted, fontSize = 11.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        }
+    }
+}
+
+@Composable
+private fun XGameRailAction(title: String, subtitle: String, symbol: String, onClick: () -> Unit) {
+    Card(
+        Modifier.fillMaxWidth().clickable(onClick = onClick),
+        shape = RoundedCornerShape(15.dp),
+        colors = CardDefaults.cardColors(containerColor = Panel)
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 11.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(symbol, color = Accent, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.width(10.dp))
+            Column {
+                Text(title, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text(subtitle, color = Muted, fontSize = 9.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun GameFocusCard(
+    app: InstalledApp,
+    context: Context,
+    pageNumber: Int,
+    onLaunch: () -> Unit,
+    onModes: () -> Unit
+) {
+    Card(
+        Modifier.fillMaxSize(),
+        shape = RoundedCornerShape(25.dp),
+        colors = CardDefaults.cardColors(containerColor = Panel)
+    ) {
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.linearGradient(
+                    listOf(Color(0xFF1B395A), Color(0xFF101B2D), Color(0xFF101522))
+                )
+            )
+        ) {
+            Text(
+                "X",
+                modifier = Modifier.align(Alignment.CenterEnd).graphicsLayer {
+                    alpha = 0.07f
+                    scaleX = 4.0f
+                    scaleY = 4.0f
+                },
+                color = Accent,
+                fontSize = 95.sp,
+                fontWeight = FontWeight.Black
+            )
+            Column(
+                Modifier.fillMaxSize().padding(22.dp),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    GameAppIcon(app, context)
+                    Spacer(Modifier.width(15.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("GAME PROFILE", color = Accent, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp)
+                        Spacer(Modifier.height(5.dp))
+                        Text(app.label, color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Black, maxLines = 2)
+                        Spacer(Modifier.height(4.dp))
+                        Text(app.packageName, color = Muted, fontSize = 9.sp, maxLines = 1)
+                    }
+                    MiniPill("GAME " + pageNumber.toString())
+                }
+
+                Column {
+                    Text("جاهزة للعودة إلى اللعب؟", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(5.dp))
+                    Text("شغّل اللعبة مباشرة أو افتح ملف أوضاع Android المدعومة.", color = Muted, fontSize = 11.sp)
+                    Spacer(Modifier.height(14.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        Button(
+                            onClick = onLaunch,
+                            colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Background)
+                        ) {
+                            Text("▶ تشغيل اللعبة", fontWeight = FontWeight.Bold)
+                        }
+                        Button(
+                            onClick = onModes,
+                            colors = ButtonDefaults.buttonColors(containerColor = PanelLight, contentColor = Color.White)
+                        ) {
+                            Text("أوضاع اللعبة")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GameAppIcon(app: InstalledApp, context: Context) {
+    val iconBitmap = remember(app.packageName) {
+        runCatching {
+            val drawable = context.packageManager.getApplicationIcon(app.packageName)
+            val bitmap = Bitmap.createBitmap(144, 144, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            drawable.setBounds(0, 0, 144, 144)
+            drawable.draw(canvas)
+            bitmap.asImageBitmap()
+        }.getOrNull()
+    }
+    Box(
+        Modifier.size(82.dp).background(Color.White.copy(alpha = 0.08f), RoundedCornerShape(19.dp))
+            .border(1.dp, Color.White.copy(alpha = 0.13f), RoundedCornerShape(19.dp)),
+        contentAlignment = Alignment.Center
+    ) {
+        if (iconBitmap != null) {
+            Image(
+                bitmap = iconBitmap,
+                contentDescription = app.label,
+                modifier = Modifier.fillMaxSize().padding(8.dp),
+                contentScale = ContentScale.Fit
+            )
+        } else {
+            Text(app.label.take(1).uppercase(Locale.getDefault()), color = Accent, fontSize = 34.sp, fontWeight = FontWeight.Black)
         }
     }
 }
