@@ -4,6 +4,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.ImageBitmap
+import com.airbnb.lottie.compose.LottieAnimation
+import com.airbnb.lottie.compose.LottieCompositionSpec
+import com.airbnb.lottie.compose.animateLottieCompositionAsState
+import com.airbnb.lottie.compose.rememberLottieComposition
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.pager.rememberPagerState
@@ -221,6 +225,31 @@ private fun XarenaLogo(size: Dp = 76.dp) {
 }
 
 @Composable
+private fun OriginalXArenaLoader() {
+    val composition by rememberLottieComposition(
+        LottieCompositionSpec.Asset("xarena/original_loader.json")
+    )
+    val progress by animateLottieCompositionAsState(
+        composition = composition,
+        iterations = Int.MAX_VALUE
+    )
+
+    if (composition != null) {
+        LottieAnimation(
+            composition = composition,
+            progress = { progress },
+            modifier = Modifier.size(76.dp)
+        )
+    } else {
+        LinearProgressIndicator(
+            modifier = Modifier.width(124.dp).height(3.dp),
+            color = Accent,
+            trackColor = PanelLight
+        )
+    }
+}
+
+@Composable
 private fun XGameSplash() {
     Surface(Modifier.fillMaxSize(), color = Background) {
         Box(
@@ -238,11 +267,7 @@ private fun XGameSplash() {
                 Spacer(Modifier.height(6.dp))
                 Text("YOUR GAMES. YOUR ARENA.", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
                 Spacer(Modifier.height(25.dp))
-                LinearProgressIndicator(
-                    modifier = Modifier.width(124.dp).height(3.dp),
-                    color = Accent,
-                    trackColor = PanelLight
-                )
+                OriginalXArenaLoader()
             }
         }
     }
