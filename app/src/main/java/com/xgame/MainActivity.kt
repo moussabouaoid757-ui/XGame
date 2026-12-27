@@ -354,7 +354,7 @@ private object StartupChime {
                 val samples = ShortArray(count)
                 for (i in 0 until count) {
                     val t = i.toDouble() / sampleRate
-                    val attack = (i / (sampleRate * 0.025)).coerceAtMost(1).toDouble()
+                    val attack = (i / (sampleRate * 0.025)).coerceAtMost(1.0)
                     val envelope = attack * exp(-4.2 * t)
                     val chord = sin(2.0 * PI * 523.25 * t) * 0.52 +
                         sin(2.0 * PI * 659.25 * t) * 0.31 +
