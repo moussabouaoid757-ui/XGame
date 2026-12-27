@@ -354,14 +354,15 @@ private fun XGameHome(
                     Modifier.width(174.dp).fillMaxHeight()
                         .background(Color(0xCC0D1427), RoundedCornerShape(23.dp))
                         .border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(23.dp))
+                        .verticalScroll(rememberScrollState())
                         .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(9.dp)
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        XarenaLogo(52.dp)
+                        XarenaLogo(44.dp)
                         Spacer(Modifier.width(8.dp))
                         Column {
-                            Text("XARENA", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
+                            Text("XARENA", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
                             Text("GAMING HUB", color = Accent, fontSize = 8.sp, fontWeight = FontWeight.Black, letterSpacing = 1.1.sp)
                         }
                     }
@@ -370,9 +371,9 @@ private fun XGameHome(
                     XGameRailAction("الرئيسية", "ساحة اللعب", "⌂", true) { }
                     XGameRailAction("مكتبة الألعاب", "كل الألعاب والتطبيقات", "▦", false, onLibrary)
                     XGameRailAction("الأداء", "معلومات الجهاز", "◈", false, onPerformance)
-                    Spacer(Modifier.weight(1f))
+                    Spacer(Modifier.height(8.dp))
                     Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(15.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFF17243A))) {
-                        Column(Modifier.padding(10.dp)) {
+                        Column(Modifier.padding(8.dp)) {
                             Text("ANDROID CONTROL", color = Accent, fontSize = 8.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
                             Spacer(Modifier.height(4.dp))
                             Text("بموافقة النظام", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
