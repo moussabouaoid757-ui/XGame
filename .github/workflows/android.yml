@@ -48,6 +48,26 @@ jobs:
           ls -lh "$DEST"
           sha256sum "$DEST"/*.png
 
+      - name: Inspect original Smart Panel package
+        shell: bash
+        run: |
+          ROOT="$RUNNER_TEMP/xgame_archive"
+          PANEL_DIR="$(find "$ROOT" -type d -iname '*Smart Panel*' -print -quit)"
+          if [ -z "$PANEL_DIR" ]; then
+            echo "SMART_PANEL_DIRECTORY_NOT_FOUND"
+            find "$ROOT" -maxdepth 4 -type d -print | sort | head -200
+            exit 0
+          fi
+          echo "SMART_PANEL_DIRECTORY=$PANEL_DIR"
+          echo "=== FILE INVENTORY (relative path | bytes) ==="
+          find "$PANEL_DIR" -type f -printf '%P | %s bytes\\n' | sort
+          echo "=== APK / DEX / MANIFEST FILES ==="
+          find "$PANEL_DIR" -type f \\( -iname '*.apk' -o -iname '*.dex' -o -iname 'AndroidManifest.xml' -o -iname '*.xml' \\) -printf '%P | %s bytes\\n' | sort
+          echo "=== PACKAGE COUNTS ==="
+          printf 'APK files: '; find "$PANEL_DIR" -type f -iname '*.apk' | wc -l
+          printf 'DEX files: '; find "$PANEL_DIR" -type f -iname '*.dex' | wc -l
+          printf 'Total files: '; find "$PANEL_DIR" -type f | wc -l
+
       - name: Build debug APK
         run: gradle assembleDebug
 
