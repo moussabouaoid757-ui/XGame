@@ -23,21 +23,28 @@ jobs:
         with:
           gradle-version: 8.9
 
-      - name: Extract split XGame archive for validation
+      - name: Extract XArena resources and package selected artwork
         run: |
           sudo apt-get update
           sudo apt-get install -y p7zip-full
           mkdir -p "$RUNNER_TEMP/xgame_archive"
           7z x XGame_Extracted.7z.001 -o"$RUNNER_TEMP/xgame_archive" -y
-          echo "Archive extracted. Inventory follows:"
-          echo "=== TOP-LEVEL CONTENTS ==="
-          find "$RUNNER_TEMP/xgame_archive" -mindepth 1 -maxdepth 2 -printf '%y %p\n' | head -n 250
-          echo "=== FILE TYPES ==="
-          find "$RUNNER_TEMP/xgame_archive" -type f -print0 | xargs -0 -r file | head -n 250
-          echo "=== TOTALS ==="
-          find "$RUNNER_TEMP/xgame_archive" -type f | wc -l
-          du -sh "$RUNNER_TEMP/xgame_archive"
-          echo "Inventory only: archive contents are not yet packaged into the APK."
+          SRC="$RUNNER_TEMP/xgame_archive/XGame_Extracted/assets"
+          DEST="app/src/main/assets/xarena"
+          mkdir -p "$DEST"
+
+          # Selected generic XArena visual assets used by the device dashboard.
+          install -m 0644 "$SRC/usageram/img_2.png" "$DEST/ram_usage.png"
+          install -m 0644 "$SRC/usagecpu/img_2.png" "$DEST/cpu_usage.png"
+          install -m 0644 "$SRC/usagegpu/img_2.png" "$DEST/gpu_usage.png"
+
+          test -s "$DEST/ram_usage.png"
+          test -s "$DEST/cpu_usage.png"
+          test -s "$DEST/gpu_usage.png"
+
+          echo "Packaged XArena artwork:"
+          ls -lh "$DEST"
+          sha256sum "$DEST"/*.png
 
       - name: Build debug APK
         run: gradle assembleDebug
