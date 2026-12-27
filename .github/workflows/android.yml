@@ -26,9 +26,9 @@ jobs:
       - name: Extract split XGame archive for validation
         run: |
           sudo apt-get update
-          sudo apt-get install -y 7zip
+          sudo apt-get install -y p7zip-full
           mkdir -p "$RUNNER_TEMP/xgame_archive"
-          7zz x XGame_Extracted.7z.001 -o"$RUNNER_TEMP/xgame_archive" -y
+          7z x XGame_Extracted.7z.001 -o"$RUNNER_TEMP/xgame_archive" -y
           echo "Archive extracted to temporary CI storage (not packaged into the APK)."
 
       - name: Build debug APK
