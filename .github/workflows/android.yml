@@ -29,7 +29,15 @@ jobs:
           sudo apt-get install -y p7zip-full
           mkdir -p "$RUNNER_TEMP/xgame_archive"
           7z x XGame_Extracted.7z.001 -o"$RUNNER_TEMP/xgame_archive" -y
-          echo "Archive extracted to temporary CI storage (not packaged into the APK)."
+          echo "Archive extracted. Inventory follows:"
+          echo "=== TOP-LEVEL CONTENTS ==="
+          find "$RUNNER_TEMP/xgame_archive" -mindepth 1 -maxdepth 2 -printf '%y %p\n' | head -n 250
+          echo "=== FILE TYPES ==="
+          find "$RUNNER_TEMP/xgame_archive" -type f -print0 | xargs -0 -r file | head -n 250
+          echo "=== TOTALS ==="
+          find "$RUNNER_TEMP/xgame_archive" -type f | wc -l
+          du -sh "$RUNNER_TEMP/xgame_archive"
+          echo "Inventory only: archive contents are not yet packaged into the APK."
 
       - name: Build debug APK
         run: gradle assembleDebug
