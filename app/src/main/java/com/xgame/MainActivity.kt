@@ -59,6 +59,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -93,12 +95,14 @@ import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
 
-private val Background = Color(0xFF070A12)
-private val Panel = Color(0xFF131B2C)
-private val PanelLight = Color(0xFF1A263B)
-private val Accent = Color(0xFF55D6FF)
-private val Muted = Color(0xFF9AA8BD)
-private val Success = Color(0xFF54D69A)
+private val Background = Color(0xFF060713)
+private val Panel = Color(0xFF11162B)
+private val PanelLight = Color(0xFF202A48)
+private val Accent = Color(0xFF62E8FF)
+private val Muted = Color(0xFFA8B4D6)
+private val Success = Color(0xFF68F5C4)
+private val Violet = Color(0xFF8A63FF)
+private val Magenta = Color(0xFFFF4FCB)
 
 data class DeviceMetrics(
     val totalRamMb: Long, val availableRamMb: Long, val ramPercent: Float,
@@ -306,6 +310,38 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    suspend fun queryThermalInfo(): String = withContext(Dispatchers.IO) {
+        try {
+            privilegedService?.readThermalInfo() ?: "SHIZUKU_NOT_READY"
+        } catch (error: Throwable) {
+            "THERMAL_ERROR: ${error.message ?: error.javaClass.simpleName}"
+        }
+    }
+
+    suspend fun startFrameCapture(): String = withContext(Dispatchers.IO) {
+        try {
+            privilegedService?.startFrameCapture() ?: "SHIZUKU_NOT_READY"
+        } catch (error: Throwable) {
+            "FPS_ERROR: ${error.message ?: error.javaClass.simpleName}"
+        }
+    }
+
+    suspend fun readFrameStats(packageName: String): String = withContext(Dispatchers.IO) {
+        try {
+            privilegedService?.readFrameStats(packageName) ?: "SHIZUKU_NOT_READY"
+        } catch (error: Throwable) {
+            "FPS_ERROR: ${error.message ?: error.javaClass.simpleName}"
+        }
+    }
+
+    suspend fun stopFrameCapture(): String = withContext(Dispatchers.IO) {
+        try {
+            privilegedService?.stopFrameCapture() ?: "SHIZUKU_NOT_READY"
+        } catch (error: Throwable) {
+            "FPS_ERROR: ${error.message ?: error.javaClass.simpleName}"
+        }
+    }
+
     companion object {
         private const val SHIZUKU_REQUEST_CODE = 410
     }
@@ -336,7 +372,7 @@ private fun XGameRoot(activity: MainActivity) {
             onShizuku = { page = XGamePage.SHIZUKU },
             onGameModes = { game -> selectedGame = game; page = XGamePage.GAME_MODES }
         )
-        XGamePage.PERFORMANCE -> PerformanceScreen { page = XGamePage.HOME }
+        XGamePage.PERFORMANCE -> PerformanceScreen(activity) { page = XGamePage.HOME }
         XGamePage.LIBRARY -> GameLibraryScreen(
             onBack = { page = XGamePage.HOME },
             onGameModes = { game -> selectedGame = game; page = XGamePage.GAME_MODES }
@@ -433,25 +469,44 @@ private object StartupChime {
     fun play() {
         Thread {
             runCatching {
-                val sampleRate = 22050
-                val durationSeconds = 0.88
-                val count = (sampleRate * durationSeconds).toInt()
+                val sampleRate = 24000
+                val duration = 2.25
+                val count = (sampleRate * duration).toInt()
                 val samples = ShortArray(count)
+                val melody = doubleArrayOf(523.25, 659.25, 783.99, 1046.50, 783.99)
+                val noteLength = 0.39
+
                 for (i in 0 until count) {
                     val t = i.toDouble() / sampleRate
-                    val attack = (i / (sampleRate * 0.025)).coerceAtMost(1.0)
-                    val envelope = attack * exp(-4.2 * t)
-                    val chord = sin(2.0 * PI * 523.25 * t) * 0.52 +
-                        sin(2.0 * PI * 659.25 * t) * 0.31 +
-                        sin(2.0 * PI * 783.99 * t) * 0.20 +
-                        sin(2.0 * PI * 1046.5 * t) * 0.08
-                    samples[i] = (chord * envelope * 9000.0).toInt().coerceIn(-32768, 32767).toShort()
+                    val noteIndex = (t / noteLength).toInt().coerceIn(0, melody.lastIndex)
+                    val localT = t - noteIndex * noteLength
+                    val noteAttack = (localT / 0.035).coerceIn(0.0, 1.0)
+                    val noteRelease = exp(-2.8 * localT)
+                    val note = sin(2.0 * PI * melody[noteIndex] * localT) * noteAttack * noteRelease
+
+                    val padFade = (t / 0.18).coerceIn(0.0, 1.0) * exp(-0.38 * t)
+                    val pad = (
+                        sin(2.0 * PI * 130.81 * t) * 0.18 +
+                        sin(2.0 * PI * 196.00 * t) * 0.15 +
+                        sin(2.0 * PI * 261.63 * t) * 0.12 +
+                        sin(2.0 * PI * 392.00 * t) * 0.08
+                    ) * padFade
+
+                    val shimmer = sin(2.0 * PI * (1180.0 + 190.0 * t) * t) *
+                        exp(-2.7 * t) * 0.07
+                    val bassPulse = sin(2.0 * PI * 65.41 * t) *
+                        (0.5 + 0.5 * sin(2.0 * PI * 2.0 * t)) * exp(-0.85 * t) * 0.20
+                    val master = (t / 0.04).coerceIn(0.0, 1.0) *
+                        ((duration - t) / 0.22).coerceIn(0.0, 1.0)
+                    val mixed = (note * 0.42 + pad + shimmer + bassPulse) * master
+                    samples[i] = (mixed * 10500.0).toInt().coerceIn(-32768, 32767).toShort()
                 }
+
                 val track = AudioTrack.Builder()
                     .setAudioAttributes(
                         AudioAttributes.Builder()
                             .setUsage(AudioAttributes.USAGE_GAME)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                             .build()
                     )
                     .setAudioFormat(
@@ -465,8 +520,9 @@ private object StartupChime {
                     .setTransferMode(AudioTrack.MODE_STATIC)
                     .build()
                 track.write(samples, 0, samples.size)
+                track.setVolume(0.68f)
                 track.play()
-                Thread.sleep((durationSeconds * 1000).toLong() + 80)
+                Thread.sleep((duration * 1000).toLong() + 100)
                 track.release()
             }
         }.start()
@@ -492,6 +548,18 @@ private fun XGameHome(
     }
 
     Surface(Modifier.fillMaxSize(), color = Background) {
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.linearGradient(
+                    listOf(Color(0xFF080A1B), Color(0xFF15102D), Color(0xFF071A2B), Background)
+                )
+            ).background(
+                Brush.radialGradient(
+                    listOf(Color(0x553F65FF), Color(0x00101020)),
+                    radius = 920f
+                )
+            )
+        ) {
         Row(
             Modifier.fillMaxSize().padding(15.dp),
             horizontalArrangement = Arrangement.spacedBy(15.dp)
@@ -632,6 +700,7 @@ private fun XGameHome(
                 }
             }
         }
+        }
     }
 }
 
@@ -665,17 +734,26 @@ private fun GameFocusCard(
     onModes: () -> Unit
 ) {
     Card(
-        Modifier.fillMaxSize(),
+        Modifier.fillMaxSize().border(1.dp, Accent.copy(alpha = 0.28f), RoundedCornerShape(25.dp)),
         shape = RoundedCornerShape(25.dp),
         colors = CardDefaults.cardColors(containerColor = Panel)
     ) {
         Box(
             Modifier.fillMaxSize().background(
                 Brush.linearGradient(
-                    listOf(Color(0xFF1B395A), Color(0xFF101B2D), Color(0xFF101522))
+                    listOf(Color(0xFF15345A), Color(0xFF181532), Color(0xFF101427), Color(0xFF091C2C))
                 )
             )
         ) {
+            Box(
+                Modifier.align(Alignment.CenterEnd).graphicsLayer {
+                    alpha = 0.20f
+                    scaleX = 2.2f
+                    scaleY = 2.2f
+                }
+            ) {
+                GameAppIcon(app, context)
+            }
             Text(
                 "X",
                 modifier = Modifier.align(Alignment.CenterEnd).graphicsLayer {
@@ -695,7 +773,7 @@ private fun GameFocusCard(
                     GameAppIcon(app, context)
                     Spacer(Modifier.width(15.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("GAME PROFILE", color = Accent, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp)
+                        Text("XARENA / GAME PROFILE", color = Accent, fontSize = 9.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
                         Spacer(Modifier.height(5.dp))
                         Text(app.label, color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Black, maxLines = 2)
                         Spacer(Modifier.height(4.dp))
@@ -1005,36 +1083,272 @@ private fun parseAvailableModes(raw: String): List<String> {
 }
 
 @Composable
-private fun PerformanceScreen(onBack: () -> Unit) {
+private fun PerformanceScreen(activity: MainActivity, onBack: () -> Unit) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val games = remember { loadLaunchableApps(context).filter { it.isGame } }
+    var selectedGame by remember { mutableStateOf(games.firstOrNull()) }
+    var gameMenu by remember { mutableStateOf(false) }
     var metrics by remember { mutableStateOf(readDeviceMetrics(context)) }
+    var thermalRaw by remember { mutableStateOf("بانتظار اتصال Shizuku لقراءة حساسات الحرارة…") }
+    var captureActive by remember { mutableStateOf(false) }
+    var fpsResult by remember { mutableStateOf("لم يبدأ قياس FPS بعد.") }
+    var fpsBusy by remember { mutableStateOf(false) }
+
     LaunchedEffect(Unit) {
-        while (true) { metrics = readDeviceMetrics(context); delay(2000) }
-    }
-    Surface(Modifier.fillMaxSize(), color = Background) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
-            Text("XGAME / PERFORMANCE", color = Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(12.dp))
-            Text("مراقبة الأداء", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.ExtraBold)
-            Text("تتحدث القراءات تلقائياً كل ثانيتين", color = Muted, fontSize = 12.sp)
-            Spacer(Modifier.height(18.dp))
-            MetricCard("استخدام RAM", "${(metrics.ramPercent * 100).toInt()}%", "${metrics.totalRamMb - metrics.availableRamMb} MB مستخدمة من ${metrics.totalRamMb} MB")
-            LinearProgressIndicator(progress = { metrics.ramPercent }, modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp).height(7.dp), color = Accent, trackColor = Panel)
-            Spacer(Modifier.height(12.dp))
-            MetricCard("RAM المتاحة", "${metrics.availableRamMb} MB", "الذاكرة التي يبلّغ أندرويد أنها متاحة حالياً")
-            MetricCard("حرارة البطارية", metrics.batteryTemp, "هذه حرارة البطارية وليست حرارة المعالج")
-            MetricCard("مستوى البطارية", metrics.batteryLevel, "قراءة مباشرة من نظام أندرويد")
-            MetricCard("الجهاز", metrics.device, metrics.android)
-            MetricCard("الشريحة / العتاد", metrics.chipset, "معمارية التطبيق: ${metrics.abi}")
-            Card(Modifier.fillMaxWidth().padding(top = 10.dp), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Panel)) {
-                Column(Modifier.padding(16.dp)) {
-                    Text("معدل الإطارات FPS", color = Accent, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                    Spacer(Modifier.height(6.dp))
-                    Text("لا يوجد قياس عام موثوق لكل الألعاب من تطبيق عادي؛ لن نعرض رقماً وهمياً.", color = Muted, fontSize = 12.sp, lineHeight = 18.sp)
-                }
+        while (true) {
+            metrics = readDeviceMetrics(context)
+            if (activity.shizukuStatus.contains("جاهز")) {
+                thermalRaw = activity.queryThermalInfo()
+            } else {
+                thermalRaw = "SHIZUKU_NOT_READY"
             }
-            Spacer(Modifier.height(20.dp))
-            BackButton(onBack)
+            delay(5000)
+        }
+    }
+
+    val thermalSensors = parseThermalSensors(thermalRaw)
+    val fpsValue = fpsResult.lineSequence().firstOrNull { it.startsWith("FPS=") }?.substringAfter("=")
+    val frameCount = fpsResult.lineSequence().firstOrNull { it.startsWith("FRAMES=") }?.substringAfter("=")
+    val droppedCount = fpsResult.lineSequence().firstOrNull { it.startsWith("DROPPED=") }?.substringAfter("=")
+    val refreshRate = fpsResult.lineSequence().firstOrNull { it.startsWith("REFRESH=") }?.substringAfter("=")
+
+    Surface(Modifier.fillMaxSize(), color = Background) {
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.linearGradient(listOf(Color(0xFF080A1B), Color(0xFF14102D), Color(0xFF061B2A), Background))
+            )
+        ) {
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 16.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    XarenaLogo(64.dp)
+                    Spacer(Modifier.width(13.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("XARENA / LIVE TELEMETRY", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
+                        Text("مركز مراقبة الأداء", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Black)
+                        Text("قراءات النظام • الحرارة • إطارات الألعاب", color = Muted, fontSize = 11.sp)
+                    }
+                    MiniPill(if (activity.shizukuStatus.contains("جاهز")) "ADB LINK ONLINE" else "ADB LINK OFFLINE")
+                }
+
+                Spacer(Modifier.height(16.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        MetricCard(
+                            "استخدام الذاكرة",
+                            "\${(metrics.ramPercent * 100).toInt()}%",
+                            "\${metrics.totalRamMb - metrics.availableRamMb} MB مستخدمة من \${metrics.totalRamMb} MB"
+                        )
+                        LinearProgressIndicator(
+                            progress = { metrics.ramPercent },
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 5.dp).height(6.dp),
+                            color = Accent,
+                            trackColor = PanelLight
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        MetricCard("الذاكرة المتاحة", "\${metrics.availableRamMb} MB", "RAM التي يعلن أندرويد أنها متاحة")
+                    }
+                    Column(Modifier.weight(1f)) {
+                        MetricCard("حرارة البطارية", metrics.batteryTemp, "حساس البطارية عبر Android")
+                        MetricCard("البطارية", metrics.batteryLevel, "مستوى الشحن الحالي")
+                        MetricCard("الشريحة", metrics.chipset, "المعمارية: \${metrics.abi}")
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+                Card(
+                    Modifier.fillMaxWidth().border(1.dp, Violet.copy(alpha = 0.40f), RoundedCornerShape(21.dp)),
+                    shape = RoundedCornerShape(21.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xCC12152D))
+                ) {
+                    Column(Modifier.padding(16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("THERMAL RADAR", color = Accent, fontSize = 12.sp, fontWeight = FontWeight.Black, letterSpacing = 1.6.sp)
+                            Spacer(Modifier.weight(1f))
+                            Text("LIVE • 5s", color = Muted, fontSize = 9.sp)
+                        }
+                        Spacer(Modifier.height(9.dp))
+                        if (thermalSensors.isEmpty()) {
+                            Text(
+                                when {
+                                    thermalRaw == "SHIZUKU_NOT_READY" -> "اربط Shizuku لقراءة حساسات حرارة المعالج والرسوميات."
+                                    thermalRaw.startsWith("THERMAL_ERROR") -> thermalRaw
+                                    else -> "لا يعرض النظام حالياً حساسات CPU/GPU عبر Thermal HAL. حرارة البطارية أعلاه متاحة بشكل مستقل."
+                                },
+                                color = Muted,
+                                fontSize = 11.sp,
+                                lineHeight = 17.sp
+                            )
+                        } else {
+                            Row(horizontalArrangement = Arrangement.spacedBy(9.dp), modifier = Modifier.fillMaxWidth()) {
+                                thermalSensors.take(4).forEach { sensor ->
+                                    Column(
+                                        Modifier.weight(1f).background(Panel, RoundedCornerShape(14.dp)).padding(11.dp)
+                                    ) {
+                                        Text(sensor.first, color = Muted, fontSize = 10.sp)
+                                        Text(sensor.second, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Black)
+                                    }
+                                }
+                            }
+                            Text("المصدر: حساسات النظام عبر Shizuku / dumpsys thermalservice", color = Muted, fontSize = 9.sp)
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+                Card(
+                    Modifier.fillMaxWidth().border(1.dp, Accent.copy(alpha = 0.35f), RoundedCornerShape(21.dp)),
+                    shape = RoundedCornerShape(21.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xCC101A2B))
+                ) {
+                    Column(Modifier.padding(16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("FRAME RATE ANALYZER", color = Accent, fontSize = 12.sp, fontWeight = FontWeight.Black, letterSpacing = 1.5.sp)
+                            Spacer(Modifier.weight(1f))
+                            MiniPill("SURFACEFLINGER")
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "اختر اللعبة، ابدأ التسجيل، العب خارج XGame، ثم ارجع واضغط إنهاء القياس.",
+                            color = Muted,
+                            fontSize = 11.sp,
+                            lineHeight = 17.sp
+                        )
+                        Spacer(Modifier.height(11.dp))
+
+                        Box {
+                            Button(
+                                onClick = { gameMenu = true },
+                                enabled = !captureActive && !fpsBusy && games.isNotEmpty(),
+                                colors = ButtonDefaults.buttonColors(containerColor = PanelLight, contentColor = Color.White)
+                            ) {
+                                Text(selectedGame?.label ?: "اختر لعبة")
+                                Text("  ▾")
+                            }
+                            DropdownMenu(expanded = gameMenu, onDismissRequest = { gameMenu = false }) {
+                                games.forEach { game ->
+                                    DropdownMenuItem(
+                                        text = { Text(game.label) },
+                                        onClick = { selectedGame = game; fpsResult = "اللعبة المحددة: \${game.label}"; gameMenu = false }
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(7.dp))
+                        Text(selectedGame?.packageName ?: "لا توجد لعبة مصنفة في المكتبة", color = Muted, fontSize = 9.sp)
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                            Button(
+                                onClick = {
+                                    scope.launch {
+                                        fpsBusy = true
+                                        val result = activity.startFrameCapture()
+                                        captureActive = result.startsWith("exit=0")
+                                        fpsResult = if (captureActive) {
+                                            "بدأ التسجيل. اخرج الآن وشغّل \${selectedGame?.label ?: "اللعبة"}، ثم ارجع إلى XGame."
+                                        } else result
+                                        fpsBusy = false
+                                    }
+                                },
+                                enabled = !captureActive && !fpsBusy && selectedGame != null && activity.shizukuStatus.contains("جاهز"),
+                                colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Background)
+                            ) {
+                                Text(if (fpsBusy) "جارٍ..." else "● بدء القياس", fontWeight = FontWeight.Bold)
+                            }
+                            Button(
+                                onClick = {
+                                    scope.launch {
+                                        fpsBusy = true
+                                        val result = activity.readFrameStats(selectedGame?.packageName.orEmpty())
+                                        activity.stopFrameCapture()
+                                        captureActive = false
+                                        fpsResult = result
+                                        fpsBusy = false
+                                    }
+                                },
+                                enabled = captureActive && !fpsBusy,
+                                colors = ButtonDefaults.buttonColors(containerColor = Violet, contentColor = Color.White)
+                            ) {
+                                Text(if (fpsBusy) "جارٍ التحليل..." else "■ إنهاء وقراءة")
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        if (fpsValue != null) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                                Column(Modifier.weight(1f).background(Panel, RoundedCornerShape(13.dp)).padding(11.dp)) {
+                                    Text("متوسط FPS", color = Muted, fontSize = 10.sp)
+                                    Text(fpsValue, color = Accent, fontSize = 25.sp, fontWeight = FontWeight.Black)
+                                }
+                                Column(Modifier.weight(1f).background(Panel, RoundedCornerShape(13.dp)).padding(11.dp)) {
+                                    Text("الإطارات المرصودة", color = Muted, fontSize = 10.sp)
+                                    Text(frameCount ?: "—", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                                }
+                                Column(Modifier.weight(1f).background(Panel, RoundedCornerShape(13.dp)).padding(11.dp)) {
+                                    Text("المسقطة", color = Muted, fontSize = 10.sp)
+                                    Text(droppedCount ?: "—", color = Magenta, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            Text("تحديث الشاشة: \${refreshRate ?: "غير متاح"} FPS • متوسط جلسة التسجيل", color = Muted, fontSize = 9.sp)
+                        }
+                        Text(fpsResult, color = if (fpsValue != null) Success else Muted, fontSize = 10.sp, lineHeight = 15.sp)
+                    }
+                }
+
+                Spacer(Modifier.height(13.dp))
+                Card(
+                    Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(17.dp),
+                    colors = CardDefaults.cardColors(containerColor = Panel)
+                ) {
+                    Column(Modifier.padding(14.dp)) {
+                        Text("معلومات الجهاز", color = Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(5.dp))
+                        Text(metrics.device, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text(metrics.android, color = Muted, fontSize = 10.sp)
+                        Text("ملاحظة: FPS هنا متوسط الجلسة المسجلة، وليس عداداً لحظياً ثابتاً.", color = Muted, fontSize = 9.sp)
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                BackButton(onBack)
+            }
+        }
+    }
+}
+
+private fun parseThermalSensors(raw: String): List<Pair<String, String>> {
+    if (raw.isBlank() || raw == "SHIZUKU_NOT_READY" || raw.startsWith("THERMAL_ERROR")) return emptyList()
+    val typeNames = mapOf(
+        0 to "CPU",
+        1 to "GPU",
+        2 to "BATTERY",
+        3 to "SKIN",
+        4 to "USB",
+        5 to "POWER",
+        9 to "NPU"
+    )
+    val records = Regex("""Temperature\{([^}]*)\}""").findAll(raw).mapNotNull { match ->
+        val body = match.groupValues[1]
+        val value = Regex("""mValue\s*=\s*(-?\d+(?:\.\d+)?)""").find(body)?.groupValues?.get(1)?.toFloatOrNull()
+            ?: return@mapNotNull null
+        val type = Regex("""mType\s*=\s*(\d+)""").find(body)?.groupValues?.get(1)?.toIntOrNull()
+            ?: return@mapNotNull null
+        if (value !in -20f..150f) return@mapNotNull null
+        val name = typeNames[type] ?: "SENSOR $type"
+        name to value
+    }.toList()
+
+    return records.groupBy { it.first }.map { (name, values) ->
+        name to String.format(Locale.US, "%.1f°C", values.maxOf { it.second })
+    }.sortedBy { entry ->
+        when (entry.first) {
+            "CPU" -> 0
+            "GPU" -> 1
+            "NPU" -> 2
+            "BATTERY" -> 3
+            "SKIN" -> 4
+            else -> 5
         }
     }
 }
