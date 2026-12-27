@@ -599,7 +599,7 @@ private fun XGameHome(
                         )
                     }
                 }
-                Text("XGAME • 0.5", color = Muted, fontSize = 9.sp)
+                Text("XGAME • ${BuildConfig.VERSION_NAME}", color = Muted, fontSize = 9.sp)
             }
 
             Column(Modifier.weight(1f).fillMaxHeight()) {
