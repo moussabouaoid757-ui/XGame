@@ -1138,8 +1138,8 @@ private fun PerformanceScreen(activity: MainActivity, onBack: () -> Unit) {
                     Column(Modifier.weight(1f)) {
                         MetricCard(
                             "استخدام الذاكرة",
-                            "\${(metrics.ramPercent * 100).toInt()}%",
-                            "\${metrics.totalRamMb - metrics.availableRamMb} MB مستخدمة من \${metrics.totalRamMb} MB"
+                            "${(metrics.ramPercent * 100).toInt()}%",
+                            "${metrics.totalRamMb - metrics.availableRamMb} MB مستخدمة من ${metrics.totalRamMb} MB"
                         )
                         LinearProgressIndicator(
                             progress = { metrics.ramPercent },
@@ -1148,12 +1148,12 @@ private fun PerformanceScreen(activity: MainActivity, onBack: () -> Unit) {
                             trackColor = PanelLight
                         )
                         Spacer(Modifier.height(10.dp))
-                        MetricCard("الذاكرة المتاحة", "\${metrics.availableRamMb} MB", "RAM التي يعلن أندرويد أنها متاحة")
+                        MetricCard("الذاكرة المتاحة", "${metrics.availableRamMb} MB", "RAM التي يعلن أندرويد أنها متاحة")
                     }
                     Column(Modifier.weight(1f)) {
                         MetricCard("حرارة البطارية", metrics.batteryTemp, "حساس البطارية عبر Android")
                         MetricCard("البطارية", metrics.batteryLevel, "مستوى الشحن الحالي")
-                        MetricCard("الشريحة", metrics.chipset, "المعمارية: \${metrics.abi}")
+                        MetricCard("الشريحة", metrics.chipset, "المعمارية: ${metrics.abi}")
                     }
                 }
 
@@ -1231,7 +1231,7 @@ private fun PerformanceScreen(activity: MainActivity, onBack: () -> Unit) {
                                 games.forEach { game ->
                                     DropdownMenuItem(
                                         text = { Text(game.label) },
-                                        onClick = { selectedGame = game; fpsResult = "اللعبة المحددة: \${game.label}"; gameMenu = false }
+                                        onClick = { selectedGame = game; fpsResult = "اللعبة المحددة: ${game.label}"; gameMenu = false }
                                     )
                                 }
                             }
@@ -1247,7 +1247,7 @@ private fun PerformanceScreen(activity: MainActivity, onBack: () -> Unit) {
                                         val result = activity.startFrameCapture()
                                         captureActive = result.startsWith("exit=0")
                                         fpsResult = if (captureActive) {
-                                            "بدأ التسجيل. اخرج الآن وشغّل \${selectedGame?.label ?: "اللعبة"}، ثم ارجع إلى XGame."
+                                            "بدأ التسجيل. اخرج الآن وشغّل ${selectedGame?.label ?: "اللعبة"}، ثم ارجع إلى XGame."
                                         } else result
                                         fpsBusy = false
                                     }
@@ -1290,7 +1290,7 @@ private fun PerformanceScreen(activity: MainActivity, onBack: () -> Unit) {
                                     Text(droppedCount ?: "—", color = Magenta, fontSize = 21.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
-                            Text("تحديث الشاشة: \${refreshRate ?: "غير متاح"} FPS • متوسط جلسة التسجيل", color = Muted, fontSize = 9.sp)
+                            Text("تحديث الشاشة: ${refreshRate ?: "غير متاح"} FPS • متوسط جلسة التسجيل", color = Muted, fontSize = 9.sp)
                         }
                         Text(fpsResult, color = if (fpsValue != null) Success else Muted, fontSize = 10.sp, lineHeight = 15.sp)
                     }
