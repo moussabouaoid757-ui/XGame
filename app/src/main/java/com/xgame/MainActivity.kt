@@ -697,7 +697,7 @@ private fun GameModesScreen(activity: MainActivity, game: InstalledApp, onBack: 
 }
 
 private fun parseAvailableModes(raw: String): List<String> {
-    val section = raw.substringAfter("available game modes:", "").substringAfter("available game modes:", "")
+    val section = raw.substringAfter("available game modes:", "")
     val list = section.substringAfter('[', "").substringBefore(']')
     if (list.isBlank()) return emptyList()
     val upper = list.uppercase(Locale.ROOT)
