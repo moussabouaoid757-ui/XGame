@@ -30,26 +30,27 @@ object ShellManager {
 
         var process: Process? = null
         return try {
-            process = Shizuku.newProcess(
+            val runningProcess = Shizuku.newProcess(
                 arrayOf("sh", "-c", command),
                 null,
                 null
             )
+            process = runningProcess
 
             coroutineScope {
                 val stdoutTask = async(Dispatchers.IO) {
-                    process.inputStream.bufferedReader().use { it.readText() }
+                    runningProcess.inputStream.bufferedReader().use { it.readText() }
                 }
                 val stderrTask = async(Dispatchers.IO) {
-                    process.errorStream.bufferedReader().use { it.readText() }
+                    runningProcess.errorStream.bufferedReader().use { it.readText() }
                 }
 
                 val completed = withContext(Dispatchers.IO) {
-                    process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
+                    runningProcess.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
                 }
 
                 if (!completed) {
-                    process.destroyForcibly()
+                    runningProcess.destroyForcibly()
                 }
 
                 // Destroying a timed-out process closes its streams, allowing
@@ -61,7 +62,7 @@ object ShellManager {
                     ShellResult.timeout(timeoutMs, stdout, stderr)
                 } else {
                     ShellResult(
-                        exitCode = process.exitValue(),
+                        exitCode = runningProcess.exitValue(),
                         stdout = stdout,
                         stderr = stderr
                     )
