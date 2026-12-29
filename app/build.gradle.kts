@@ -45,5 +45,9 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("com.airbnb.android:lottie-compose:6.7.1")
+
+    // Shizuku 12.2.0 retains the public newProcess API used by ShellManager.
+    implementation("dev.rikka.shizuku:api:12.2.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
