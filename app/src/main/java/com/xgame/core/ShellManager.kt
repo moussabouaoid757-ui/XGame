@@ -1,5 +1,6 @@
 package com.xgame.core
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -68,6 +69,8 @@ object ShellManager {
                     )
                 }
             }
+        } catch (error: CancellationException) {
+            throw error
         } catch (error: SecurityException) {
             ShellResult.failure("Shizuku permission denied: ${error.message.orEmpty()}")
         } catch (error: Throwable) {
